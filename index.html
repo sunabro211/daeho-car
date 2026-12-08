@@ -136,6 +136,10 @@ tr:last-child td{border-bottom:0}
 }
 
 /* ===== 계기판 테마 ===== */
+.seg{display:flex;gap:4px;padding:4px;margin-bottom:12px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.seg button{flex:1;border:0;background:none;color:var(--sub);padding:9px 0;border-radius:10px;font:600 14px inherit;font-family:inherit;cursor:pointer;transition:.2s}
+.seg button.on{background:rgba(34,211,238,.12);color:var(--gold1);box-shadow:inset 0 0 0 1px rgba(34,211,238,.35)}
+.plate.fl{color:#FCD34D!important;background:#1A1406!important;box-shadow:inset 0 0 0 1px rgba(252,211,77,.55),0 0 12px rgba(252,211,77,.15)!important}
 .kpis{gap:12px}
 .kpi{border-radius:50%;aspect-ratio:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;border:0;background:radial-gradient(circle at 50% 40%,#0E1B2E,#04070D 70%);box-shadow:0 0 28px rgba(34,211,238,.14),inset 0 0 22px rgba(34,211,238,.08)}
 .kpi::before{content:"";position:absolute;inset:0;border-radius:50%;padding:2px;background:conic-gradient(from 220deg,#22D3EE 0deg,#22D3EE var(--deg,200deg),rgba(34,211,238,.12) var(--deg,200deg),rgba(34,211,238,.12) 280deg,transparent 280deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
@@ -186,7 +190,7 @@ h2{color:var(--gold)}
 
 <script>
 /* ===== 설정: Apps Script 웹앱 URL을 붙여넣으세요 ===== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbyXzF3AeDztpzertPOy1lR3XSCsuvIjMmO0URGb-75yjuWp_YXBOpkmbVmLFgzzG8ZHnA/exec';
+const API_URL = 'PASTE_APPS_SCRIPT_WEBAPP_URL_HERE';
 
 const qs = new URLSearchParams(location.search);
 let K = qs.get('k') || '';
@@ -194,7 +198,7 @@ try { if (K) localStorage.setItem('dc_k', K); else K = localStorage.getItem('dc_
 
 let S = { user:null, settings:{}, cars:[], maint:[], costs:[] };
 let TAB = 'home';
-const F = { carQ:'', mCar:'', mMonth:'', cCar:'', cMonth:'', year:String(new Date().getFullYear()) };
+const F = { kind:'', dept:'', carQ:'', mCar:'', mMonth:'', cCar:'', cMonth:'', year:String(new Date().getFullYear()) };
 
 /* ===== 공통 ===== */
 const ic = (n,sz) => `<svg class="ic"${sz?` style="width:${sz}px;height:${sz}px"`:''}><use href="#i-${n}"/></svg>`;
@@ -212,7 +216,7 @@ function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show');
 function daysLeft(s){ if(!s) return null; const d=new Date(String(s).slice(0,10)+'T00:00:00'); if(isNaN(d)) return null; const t=new Date(today()+'T00:00:00'); return Math.round((d-t)/86400000); }
 function dBadge(d){ if(d===null) return ''; if(d<0) return `<span class="badge b-red">${-d}일 지남</span>`; if(d===0) return `<span class="badge b-red">오늘</span>`; return `<span class="badge ${d<=7?'b-red':'b-yel'}">D-${d}</span>`; }
 const carById = id => S.cars.find(c=>c.ID===id);
-const carOpts = (sel, all) => (all?`<option value="">${all}</option>`:'') + S.cars.slice().sort((a,b)=>String(a.차량번호).localeCompare(b.차량번호)).map(c=>`<option value="${esc(c.ID)}" ${c.ID===sel?'selected':''}>${esc(c.차량번호)} ${esc(c.차종||'')}</option>`).join('');
+const carOpts = (sel, all, filt) => (all?`<option value="">${all}</option>`:'') + sortCars(S.cars.filter(c=>(!gone(c)||c.ID===sel)&&(!filt||filt(c)))).map(c=>`<option value="${esc(c.ID)}" ${c.ID===sel?'selected':''}>${isFL(c)?'[지게차] ':''}${esc(nm(c))} ${esc(c.차종||'')}${c.소속?' · '+esc(c.소속):''}</option>`).join('');
 
 async function api(action, data){
   if (API_URL.startsWith('PASTE')) throw new Error('index.html의 API_URL을 먼저 설정하세요');
@@ -242,7 +246,9 @@ async function reload(silent){
 
 /* ===== 탭 ===== */
 function tabs(){
-  const t=[['home','홈'],['cars','차량'],['maint','정비'],['cost','비용']];
+  if(TAB==='cost' && !costOn()) TAB='home';
+  const t=[['home','홈'],['cars','장비'],['maint','수리·정비']];
+  if(costOn()) t.push(['cost','비용']);
   if(can('통계')) t.push(['stats','통계']);
   if(S.user.role==='super') t.push(['admin','관리']);
   return t;
@@ -256,22 +262,36 @@ function render(){
   countUp();
 }
 
+/* ===== 장비 공통 ===== */
+const isFL = c => !!c && c.장비구분==='지게차';
+const nm = c => !c ? '' : isFL(c) ? (c.관리번호||c.차량번호) : (c.차량번호||c.관리번호);
+const gone = c => ['매각','폐차'].includes(c.상태);
+const costOn = () => S.settings.비용탭==='ON';
+const kindOk = c => !F.kind || (F.kind==='지게차') === isFL(c);
+const deptIdx = d => { const i=(S.settings.소속||[]).indexOf(d); return i<0?999:i; };
+const sortCars = arr => arr.slice().sort((a,b)=> gone(a)-gone(b) || isFL(a)-isFL(b) || deptIdx(a.소속)-deptIdx(b.소속) || nm(a).localeCompare(nm(b)));
+const plateH = c => `<span class="plate ${isFL(c)?'fl':''}">${esc(nm(c))}</span>`;
+const recPlate = r => { const c=carById(r.차량ID); return c ? plateH(c) : `<span class="plate">${esc(r.차량번호)}</span>`; };
+function kindSeg(){ return `<div class="seg">${[['','전체'],['차량','차량'],['지게차','지게차']].map(([k,l])=>`<button class="${F.kind===k?'on':''}" onclick="F.kind='${k}';F.mCar='';render()">${l}</button>`).join('')}</div>`; }
+function repairMatrix(cars,y){
+  return sortCars(cars).map(c=>{ const m=Array(12).fill(0);
+    S.maint.forEach(r=>{ if(r.차량ID===c.ID && String(r.날짜).startsWith(y)){ const i=+String(r.날짜).slice(5,7)-1; if(i>=0&&i<12) m[i]+=(+r.비용||0); } });
+    return {c, m, t:m.reduce((a,b)=>a+b,0)}; });
+}
+
 /* ===== 알림 계산 ===== */
 function alerts(){
   const N = S.settings.알림일수 || 30, out=[];
   const F2 = [['보험만기','보험 만기'],['검사만기','정기검사'],['계약만기','리스/렌트 계약 만기'],['자동차세','자동차세 납부']];
-  S.cars.forEach(c=>{
-    if(c.상태==='매각') return;
-    F2.forEach(([k,l])=>{ const d=daysLeft(c[k]); if(d!==null && d<=N) out.push({car:c, label:l, d, date:c[k]}); });
-  });
-  // 정비 예정: 차량+구분별 가장 최근 기록만
+  S.cars.filter(c=>!gone(c)&&kindOk(c)).forEach(c=>F2.forEach(([k,l])=>{ const d=daysLeft(c[k]); if(d!==null && d<=N) out.push({car:c, label:l, d, date:c[k]}); }));
   const last={};
   S.maint.forEach(m=>{ const key=m.차량ID+'|'+m.구분; if(!last[key] || String(m.날짜)>String(last[key].날짜)) last[key]=m; });
   Object.values(last).forEach(m=>{
-    const c=carById(m.차량ID); if(!c || c.상태==='매각') return;
+    const c=carById(m.차량ID); if(!c || gone(c) || !kindOk(c)) return;
     const d=daysLeft(m.다음교체일);
     if(d!==null && d<=N) out.push({car:c, label:m.구분+' 교체 예정', d, date:m.다음교체일});
-    if(m.다음교체km){ const left=Number(m.다음교체km)-(Number(c.현재km)||0); if(left<=1000) out.push({car:c, label:`${m.구분} 교체 (${num(m.다음교체km)}km)`, d: left<0?-1:9999, km:left}); }
+    if(m.다음교체km && !isFL(c)){ const left=+m.다음교체km-(+c.현재km||0); if(left<=1000) out.push({car:c, label:`${m.구분} 교체 (${num(m.다음교체km)}km)`, d:left<0?-1:9999, rem:left<0?num(-left)+'km 초과':num(left)+'km 남음', over:left<0}); }
+    if(m.다음교체시간 && isFL(c)){ const left=+m.다음교체시간-(+c.가동시간||0); if(left<=50) out.push({car:c, label:`${m.구분} 교체 (${num(m.다음교체시간)}시간)`, d:left<0?-1:9999, rem:left<0?num(-left)+'시간 초과':num(left)+'시간 남음', over:left<0}); }
   });
   return out.sort((a,b)=>a.d-b.d);
 }
@@ -279,40 +299,44 @@ function alerts(){
 /* ===== 홈 ===== */
 function vHome(){
   const ym=today().slice(0,7);
-  const mSum = S.maint.filter(m=>String(m.날짜).startsWith(ym)).reduce((s,m)=>s+(Number(m.비용)||0),0);
-  const cSum = S.costs.filter(c=>String(c.날짜).startsWith(ym)).reduce((s,c)=>s+(Number(c.금액)||0),0);
+  const ids=new Set(S.cars.filter(kindOk).map(c=>c.ID));
+  const mSum = S.maint.filter(m=>ids.has(m.차량ID)&&String(m.날짜).startsWith(ym)).reduce((s,m)=>s+(+m.비용||0),0);
+  const cSum = costOn() ? S.costs.filter(c=>ids.has(c.차량ID)&&String(c.날짜).startsWith(ym)).reduce((s,c)=>s+(+c.금액||0),0) : 0;
   const al = alerts();
-  const running = S.cars.filter(c=>c.상태!=='매각').length;
-  let h = `<div class="kpis">
-    <div class="kpi" style="--deg:280deg"><b class="gold" data-n="${running}">${running}</b><span>보유 차량</span></div>
+  const live = S.cars.filter(c=>!gone(c)&&kindOk(c));
+  const nFL = live.filter(isFL).length, nCar = live.length-nFL;
+  const lbl = F.kind==='지게차' ? '보유 지게차' : F.kind==='차량' ? '보유 차량' : `차량 ${nCar} · 지게차 ${nFL}`;
+  let h = kindSeg() + `<div class="kpis">
+    <div class="kpi" style="--deg:280deg"><b class="gold" data-n="${live.length}">${live.length}</b><span>${lbl}</span></div>
     <div class="kpi ${al.length?'warn':''}" style="--deg:${Math.min(280,40+al.length*40)}deg"><b style="${al.length?'color:var(--red)':''}" data-n="${al.length}">${al.length}</b><span>알림</span></div>
-    <div class="kpi"><b data-n="${mSum+cSum}" data-won="1">${won(mSum+cSum)}</b><span>이번 달 비용</span></div>
+    <div class="kpi"><b data-n="${mSum+cSum}" data-won="1">${won(mSum+cSum)}</b><span>이번 달 ${costOn()?'비용':'수리비'}</span></div>
   </div>`;
-  if(can('입력')) h += `<div class="quick"><button class="btn sec" onclick="maintForm()">${ic('wrench')} 정비 등록</button><button class="btn sec" onclick="costForm()">${ic('fuel')} 비용 등록</button></div>`;
+  if(can('입력')) h += `<div class="quick"><button class="btn sec" onclick="maintForm()">${ic('wrench')} 수리·정비 등록</button>${costOn()?`<button class="btn sec" onclick="costForm()">${ic('fuel')} 비용 등록</button>`:''}</div>`;
   h += `<h2>${ic('bell')} 확인이 필요한 항목</h2>`;
   if(!al.length) h += `<div class="card empty">${ic('check')}<br>임박한 만기나 정비 예정이 없습니다</div>`;
   else h += `<div class="list">` + al.map(a=>`<div class="card alert ${a.d<0?'over':''} click" onclick="carDetail('${a.car.ID}')">
-      <div class="row"><span class="plate">${esc(a.car.차량번호)}</span><span class="sub">${esc(a.car.차종||'')}</span><span class="sp"></span>${a.km!==undefined ? `<span class="badge ${a.km<0?'b-red':'b-yel'}">${a.km<0?num(-a.km)+'km 초과':num(a.km)+'km 남음'}</span>` : dBadge(a.d)}</div>
+      <div class="row">${plateH(a.car)}<span class="sub">${esc(a.car.차종||'')}</span><span class="sp"></span>${a.rem ? `<span class="badge ${a.over?'b-red':'b-yel'}">${a.rem}</span>` : dBadge(a.d)}</div>
       <div class="sub" style="margin-top:4px">${esc(a.label)}${a.date?' · '+esc(a.date):''}</div></div>`).join('') + `</div>`;
-  if(!S.cars.length) h += `<div class="card empty">아직 등록된 차량이 없습니다.<br>${can('차량관리')?'<br><button class="btn" onclick="carForm()">'+ic('plus')+' 첫 차량 등록</button>':''}</div>`;
+  if(!S.cars.length) h += `<div class="card empty">아직 등록된 장비가 없습니다.<br>${can('차량관리')?'<br><button class="btn" onclick="carForm()">'+ic('plus')+' 첫 장비 등록</button>':''}</div>`;
   return h;
 }
 
-/* ===== 차량 ===== */
+/* ===== 장비 목록 ===== */
 function vCars(){
   const q=F.carQ.trim();
-  const list = S.cars.filter(c=>!q || [c.차량번호,c.차종,c.담당자].join(' ').includes(q))
-    .sort((a,b)=>(a.상태==='매각')-(b.상태==='매각') || String(a.차량번호).localeCompare(b.차량번호));
+  const list = sortCars(S.cars.filter(c=>kindOk(c) && (!F.dept||c.소속===F.dept) && (!q || [c.차량번호,c.관리번호,c.차종,c.담당자,c.소속].join(' ').includes(q))));
   const al = alerts();
-  let h = `<div class="filters"><input placeholder="차량번호 · 차종 · 담당자 검색" value="${esc(F.carQ)}" oninput="F.carQ=this.value;clearTimeout(this._t);this._t=setTimeout(()=>{render();const i=document.querySelector('main input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)"></div>`;
-  if(!list.length) h += `<div class="card empty">차량이 없습니다</div>`;
+  let h = kindSeg() + `<div class="filters"><select onchange="F.dept=this.value;render()"><option value="">전체 소속</option>${(S.settings.소속||[]).map(d=>`<option ${d===F.dept?'selected':''}>${esc(d)}</option>`).join('')}</select>
+    <input placeholder="번호 · 차종 · 사용자 검색" value="${esc(F.carQ)}" oninput="F.carQ=this.value;clearTimeout(this._t);this._t=setTimeout(()=>{render();const i=document.querySelector('main input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)"></div>
+    <div class="sub" style="margin:0 4px 10px">${list.length}대</div>`;
+  if(!list.length) h += `<div class="card empty">등록된 장비가 없습니다</div>`;
   h += `<div class="list">` + list.map(c=>{
-    const n = al.filter(a=>a.car.ID===c.ID).length;
-    const st = c.상태||'운행';
-    return `<div class="card click" onclick="carDetail('${c.ID}')" style="${st==='매각'?'opacity:.55':''}">
-      <div class="row"><span class="plate">${esc(c.차량번호)}</span><span class="sp"></span>${n?`<span class="badge b-red">알림 ${n}</span>`:''}<span class="badge ${st==='운행'?'b-grn':st==='정비중'?'b-yel':'b-gray'}"><i class="dot"></i>${esc(st)}</span></div>
-      <div class="sub" style="margin-top:4px">${esc([c.차종,c.연식&&c.연식+'년식',c.연료].filter(Boolean).join(' · '))}</div>
-      <div class="row sub" style="margin-top:6px"><span class="row" style="gap:5px">${ic('user',16)}${esc(c.담당자||'-')}</span><span class="sp"></span><span>${num(c.현재km)} km</span></div>
+    const n = al.filter(a=>a.car.ID===c.ID).length, st = c.상태||'운행', fl=isFL(c);
+    const spec = fl ? [c.차종,c.톤수,c.동력,c.연식&&c.연식+'년식'] : [c.종류,c.차종,c.연식&&c.연식+'년식',c.연료];
+    return `<div class="card click" onclick="carDetail('${c.ID}')" style="${gone(c)?'opacity:.5':''}">
+      <div class="row">${plateH(c)}${c.소속?`<span class="badge b-gray">${esc(c.소속)}</span>`:''}<span class="sp"></span>${n?`<span class="badge b-red">알림 ${n}</span>`:''}<span class="badge ${st==='운행'?'b-grn':st==='정비중'?'b-yel':'b-gray'}"><i class="dot"></i>${esc(st)}</span></div>
+      <div class="sub" style="margin-top:6px">${esc(spec.filter(Boolean).join(' · '))}</div>
+      <div class="row sub" style="margin-top:6px"><span class="row" style="gap:5px">${ic('user',16)}${esc(c.담당자||'-')}</span><span class="sp"></span><span>${fl?num(c.가동시간)+' 시간':num(c.현재km)+' km'}</span></div>
     </div>`;}).join('') + `</div>`;
   if(can('차량관리')) h += `<button class="btn fab" onclick="carForm()">${ic('plus')}</button>`;
   return h;
@@ -320,32 +344,35 @@ function vCars(){
 
 function carDetail(id){
   const c=carById(id); if(!c) return;
-  const y=F.year;
+  const fl=isFL(c), y=F.year;
   const ms=S.maint.filter(m=>m.차량ID===id).sort((a,b)=>String(b.날짜).localeCompare(a.날짜));
-  const cs=S.costs.filter(x=>x.차량ID===id).sort((a,b)=>String(b.날짜).localeCompare(a.날짜));
+  const cs=costOn()?S.costs.filter(x=>x.차량ID===id).sort((a,b)=>String(b.날짜).localeCompare(a.날짜)):[];
   const tot = ms.filter(m=>String(m.날짜).startsWith(y)).reduce((s,m)=>s+(+m.비용||0),0) + cs.filter(x=>String(x.날짜).startsWith(y)).reduce((s,x)=>s+(+x.금액||0),0);
   const dd = k => c[k] ? esc(c[k])+' '+dBadge(daysLeft(c[k])) : '-';
-  let h = `<h3><span class="plate">${esc(c.차량번호)}</span><span class="sp"></span><button class="btn sec sm" onclick="closeModal()">닫기</button></h3>
+  const row = (l,v) => v ? `<dt>${l}</dt><dd>${v}</dd>` : '';
+  let h = `<h3>${plateH(c)}<span class="sp"></span><button class="btn sec sm" onclick="closeModal()">닫기</button></h3>
   <dl class="kv">
-    <dt>차종</dt><dd>${esc(c.차종||'-')} ${c.연식?esc(c.연식)+'년식':''} ${esc(c.연료||'')}</dd>
-    <dt>담당자</dt><dd>${esc(c.담당자||'-')}</dd>
-    <dt>상태</dt><dd>${esc(c.상태||'운행')}</dd>
-    <dt>현재 km</dt><dd>${num(c.현재km)} km</dd>
-    <dt>보험 만기</dt><dd>${dd('보험만기')}</dd>
-    <dt>정기검사</dt><dd>${dd('검사만기')}</dd>
-    <dt>계약 만기</dt><dd>${dd('계약만기')}</dd>
-    <dt>자동차세</dt><dd>${dd('자동차세')}</dd>
-    <dt>${y}년 비용</dt><dd><b>${won(tot)}</b></dd>
-    ${c.메모?`<dt>메모</dt><dd>${esc(c.메모)}</dd>`:''}
+    ${row('구분', fl?'지게차':'차량'+(c.종류?' · '+esc(c.종류):''))}
+    ${row('소속', esc(c.소속||'-'))}
+    ${row(fl?'담당자':'사용자', esc(c.담당자||'-'))}
+    ${row(fl?'제조사·모델':'차종', esc([c.차종, fl?c.톤수:'', c.연식&&c.연식+'년식', fl?c.동력:c.연료].filter(Boolean).join(' · ')||'-'))}
+    ${fl?row('건설기계번호',esc(c.차량번호||'')):''}
+    ${row('상태', esc(c.상태||'운행')+(gone(c)&&c.처분일?' ('+esc(c.처분일)+')':''))}
+    ${row(fl?'가동시간':'현재 km', fl?num(c.가동시간)+' 시간':num(c.현재km)+' km')}
+    ${row('최초 등록일',esc(c.등록일||''))}${row('구입일',esc(c.구입일||''))}${row('명의자',esc(c.명의자||''))}${row('이전 번호',esc(c.이전번호||''))}${row('차대번호',esc(c.차대번호||''))}
+    ${row('보험 만기',dd('보험만기'))}${row('정기검사',dd('검사만기'))}
+    ${fl?'':row('계약 만기',c.계약만기?dd('계약만기'):'')+row('자동차세',c.자동차세?dd('자동차세'):'')}
+    ${row(y+'년 '+(costOn()?'비용':'수리비'),'<b>'+won(tot)+'</b>')}
+    ${row('메모',esc(c.메모||''))}
   </dl>
   <div class="row" style="margin:14px 0;flex-wrap:wrap">
-    ${can('입력')?`<button class="btn sec sm" onclick="maintForm(null,'${id}')">${ic('plus',16)} 정비</button><button class="btn sec sm" onclick="costForm(null,'${id}')">${ic('plus',16)} 비용</button>`:''}
+    ${can('입력')?`<button class="btn sec sm" onclick="maintForm(null,'${id}')">${ic('plus',16)} 수리·정비</button>${costOn()?`<button class="btn sec sm" onclick="costForm(null,'${id}')">${ic('plus',16)} 비용</button>`:''}`:''}
     <span class="sp"></span>
     ${can('차량관리')?`<button class="btn sm" onclick="carForm('${id}')">수정</button>`:''}
-    ${can('삭제')?`<button class="btn red sm" onclick="askDelete('car','${id}','${esc(c.차량번호)}')">삭제</button>`:''}
+    ${can('삭제')?`<button class="btn red sm" onclick="askDelete('car','${id}','${esc(nm(c))}')">삭제</button>`:''}
   </div>
-  <h2>${ic('wrench')} 정비 이력 (${ms.length})</h2>${miniList(ms.slice(0,10),'maint')}
-  <h2>${ic('fuel')} 비용 기록 (${cs.length})</h2>${miniList(cs.slice(0,10),'cost')}`;
+  <h2>${ic('wrench')} 수리·정비 이력 (${ms.length})</h2>${miniList(ms.slice(0,10),'maint')}
+  ${costOn()?`<h2>${ic('fuel')} 비용 기록 (${cs.length})</h2>${miniList(cs.slice(0,10),'cost')}`:''}`;
   openModal(h);
 }
 function miniList(arr,type){
@@ -355,56 +382,88 @@ function miniList(arr,type){
 }
 
 function carForm(id){
-  const c = id ? carById(id) : {};
-  formModal(id?'차량 수정':'차량 등록', [
-    {k:'차량번호',label:'차량번호',req:1,ph:'12가 3456'},
-    {k:'차종',label:'차종',ph:'포터2, 쏘렌토…'},
-    {k:'연식',label:'연식',type:'number',ph:'2023',half:1},
-    {k:'연료',label:'연료',type:'select',opts:['','경유','휘발유','LPG','전기','하이브리드'],half:1},
-    {k:'담당자',label:'담당자(주 운전자)',half:1},
+  const c = id ? {...carById(id)} : {장비구분: F.kind==='지게차'?'지게차':'차량', 상태:'운행', 소속:F.dept||''};
+  const K='장비구분', CAR=['차량'], FL=['지게차'];
+  formModal(id?'장비 수정':'장비 등록', [
+    {k:'장비구분',label:'구분',type:'select',opts:['차량','지게차'],half:1},
+    {k:'소속',label:'소속',type:'select',opts:['',...(S.settings.소속||[])],half:1},
+    {k:'차량번호',label:'차량번호',ph:'12가 3456',dep:K,labels:{지게차:'건설기계 등록번호 (있으면)'},phs:{지게차:'경기01가1234'}},
+    {k:'관리번호',label:'관리번호',ph:'가공-01',dep:K,only:FL},
+    {k:'종류',label:'차량 종류',type:'select',opts:['',...(S.settings.차량종류||[])],half:1,dep:K,only:CAR},
+    {k:'차종',label:'차종',ph:'포터2, 쏘렌토…',half:1,dep:K,labels:{지게차:'제조사·모델'},phs:{지게차:'두산 D25S'}},
+    {k:'톤수',label:'톤수',type:'select',opts:['','1t','1.5t','1.8t','2t','2.5t','3t','3.5t','4.5t','5t','7t 이상'],half:1,dep:K,only:FL},
+    {k:'동력',label:'동력',type:'select',opts:['','디젤','LPG','전동'],half:1,dep:K,only:FL},
+    {k:'연식',label:'연식',type:'number',ph:'2020',half:1},
+    {k:'연료',label:'연료',type:'select',opts:['','경유','휘발유','LPG','전기','하이브리드'],half:1,dep:K,only:CAR},
+    {k:'담당자',label:'사용자',half:1,dep:K,labels:{지게차:'담당자(운전자)'}},
     {k:'상태',label:'상태',type:'select',opts:S.settings.차량상태||['운행'],half:1},
-    {k:'현재km',label:'현재 주행거리(km)',type:'number'},
+    {k:'처분일',label:'처분일 (매각·폐차)',type:'date',dep:'상태',only:['매각','폐차']},
+    {k:'현재km',label:'현재 주행거리(km)',type:'number',dep:K,only:CAR},
+    {k:'가동시간',label:'현재 가동시간 (아워미터)',type:'number',dep:K,only:FL},
+    {k:'등록일',label:'최초 등록일',type:'date',half:1},
+    {k:'구입일',label:'구입일',type:'date',half:1},
+    {k:'명의자',label:'명의자',half:1,dep:K,only:CAR},
+    {k:'이전번호',label:'이전 차량번호',half:1,dep:K,only:CAR},
+    {k:'차대번호',label:'차대번호 (제조번호)'},
     {k:'보험만기',label:'보험 만기일',type:'date',half:1},
     {k:'검사만기',label:'정기검사 만기일',type:'date',half:1},
-    {k:'계약만기',label:'리스/렌트 만기일',type:'date',half:1},
-    {k:'자동차세',label:'자동차세 납부일',type:'date',half:1},
+    {k:'계약만기',label:'리스/렌트 만기일',type:'date',half:1,dep:K,only:CAR},
+    {k:'자동차세',label:'자동차세 납부일',type:'date',half:1,dep:K,only:CAR},
     {k:'메모',label:'메모',type:'textarea'}
-  ], c, async d => { if(id) d.ID=id; await api('saveCar', d); toast('저장되었습니다'); });
+  ], c, async d => {
+    if(d.장비구분==='차량' && !d.차량번호) throw new Error('차량번호를 입력하세요');
+    if(d.장비구분==='지게차' && !d.관리번호) throw new Error('관리번호를 입력하세요');
+    if(id) d.ID=id; await api('saveCar', d); toast('저장되었습니다');
+  });
 }
 
-/* ===== 정비 ===== */
+/* ===== 수리·정비 ===== */
 function filterRecs(arr, car, month){ return arr.filter(r=>(!car||r.차량ID===car) && (!month||String(r.날짜).startsWith(month))).sort((a,b)=>String(b.날짜).localeCompare(a.날짜)); }
 function vMaint(){
-  const list=filterRecs(S.maint,F.mCar,F.mMonth);
+  const ids=new Set(S.cars.filter(kindOk).map(c=>c.ID));
+  const list=filterRecs(S.maint.filter(m=>ids.has(m.차량ID)),F.mCar,F.mMonth);
   const sum=list.reduce((s,m)=>s+(+m.비용||0),0);
-  let h=`<div class="filters"><select onchange="F.mCar=this.value;render()">${carOpts(F.mCar,'전체 차량')}</select><input type="month" value="${F.mMonth}" onchange="F.mMonth=this.value;render()"></div>
+  let h=kindSeg()+`<div class="filters"><select onchange="F.mCar=this.value;render()">${carOpts(F.mCar,'전체',kindOk)}</select><input type="month" value="${F.mMonth}" onchange="F.mMonth=this.value;render()"></div>
   <div class="card row"><span class="sub">${list.length}건</span><span class="sp"></span><b>합계 ${won(sum)}</b></div>`;
-  if(!list.length) h+=`<div class="card empty">정비 기록이 없습니다</div>`;
+  if(!list.length) h+=`<div class="card empty">수리·정비 기록이 없습니다</div>`;
   h+=`<div class="list">`+list.map(m=>`<div class="card click" onclick="maintForm('${m.ID}')">
-    <div class="row"><span class="plate">${esc(m.차량번호)}</span><span class="badge">${esc(m.구분||'-')}</span><span class="sp"></span><b>${won(m.비용)}</b></div>
-    <div class="sub" style="margin-top:4px">${esc(m.날짜)} · ${esc(m.업체||'')} ${m.km?'· '+num(m.km)+'km':''}</div>
+    <div class="row">${recPlate(m)}<span class="badge">${esc(m.구분||'-')}</span><span class="sp"></span><b>${won(m.비용)}</b></div>
+    <div class="sub" style="margin-top:4px">${esc(m.날짜)} · ${esc(m.업체||'')} ${m.km?'· '+num(m.km)+'km':''}${m.가동시간?'· '+num(m.가동시간)+'시간':''}</div>
     ${m.내용?`<div style="margin-top:4px;font-size:14px">${esc(m.내용)}</div>`:''}
-    ${m.다음교체일||m.다음교체km?`<div class="sub" style="margin-top:4px">다음: ${esc(m.다음교체일||'')} ${m.다음교체km?num(m.다음교체km)+'km':''}</div>`:''}
+    ${m.다음교체일||m.다음교체km||m.다음교체시간?`<div class="sub" style="margin-top:4px">다음: ${esc(m.다음교체일||'')} ${m.다음교체km?num(m.다음교체km)+'km':''}${m.다음교체시간?num(m.다음교체시간)+'시간':''}</div>`:''}
   </div>`).join('')+`</div>`;
   if(can('입력')) h+=`<button class="btn fab" onclick="maintForm()">${ic('plus')}</button>`;
   return h;
 }
 function maintForm(id, carId){
-  const m = id ? S.maint.find(x=>x.ID===id) : {차량ID:carId||F.mCar||'', 날짜:today()};
-  if(!m) return;
-  formModal(id?'정비 기록':'정비 등록', [
-    {k:'차량ID',label:'차량',type:'car',req:1},
+  const src = id ? S.maint.find(x=>x.ID===id) : {차량ID:carId||F.mCar||'', 날짜:today()};
+  if(!src) return;
+  const m = {...src};
+  const kindOf = cid => isFL(carById(cid)) ? '지게차' : '차량';
+  const optsFor = k => k==='지게차' ? (S.settings.지게차정비구분||['기타']) : (S.settings.정비구분||['기타']);
+  m._kind = kindOf(m.차량ID);
+  const NONEXT=['정기점검','정기검사','사고수리','고장수리','기타'];
+  formModal(id?'수리·정비 기록':'수리·정비 등록', [
+    {k:'차량ID',label:'차량 / 지게차',type:'car',req:1},
+    {k:'_kind',type:'hidden'},
     {k:'날짜',label:'날짜',type:'date',req:1,half:1},
-    {k:'구분',label:'구분',type:'select',opts:S.settings.정비구분||['기타'],half:1},
-    {k:'내용',label:'정비 내용',dep:'구분',labels:{정기점검:'점검 결과',사고수리:'사고·수리 내용'}},
+    {k:'구분',label:'구분',type:'select',opts:optsFor(m._kind),half:1},
+    {k:'내용',label:'수리·정비 내용',dep:'구분',labels:{정기점검:'점검 결과',정기검사:'검사 결과',사고수리:'사고·수리 내용',고장수리:'고장·수리 내용'}},
     {k:'업체',label:'정비 업체',half:1},
     {k:'비용',label:'비용(원)',type:'number',half:1},
-    {k:'km',label:'정비 시 계기판 km',type:'number'},
-    {k:'다음교체km',label:'다음 교체 km',type:'number',half:1,dep:'구분',except:['정기점검','사고수리','배터리','기타']},
-    {k:'다음교체일',label:'다음 교체일',type:'date',half:1,dep:'구분',except:['사고수리','기타'],labels:{정기점검:'다음 검사일'}},
+    {k:'km',label:'정비 시 계기판 km',type:'number',dep:'_kind',only:['차량']},
+    {k:'가동시간',label:'정비 시 가동시간 (아워미터)',type:'number',dep:'_kind',only:['지게차']},
+    {k:'다음교체km',label:'다음 교체 km',type:'number',half:1,dep:'구분',except:[...NONEXT,'배터리'],cond:g=>g('_kind')==='차량'},
+    {k:'다음교체시간',label:'다음 교체 시간',type:'number',half:1,dep:'구분',except:NONEXT,cond:g=>g('_kind')==='지게차'},
+    {k:'다음교체일',label:'다음 교체일',type:'date',half:1,dep:'구분',except:['사고수리','고장수리','기타'],labels:{정기점검:'다음 검사일',정기검사:'다음 검사일'}},
     {k:'메모',label:'메모',type:'textarea'}
-  ], m, async d => { if(id) d.ID=id; await api('saveMaint', d); toast('저장되었습니다'); },
-  id && can('삭제') ? ()=>askDelete('maint',id,m.차량번호+' '+m.구분) : null, !can('입력'));
+  ], m, async d => { delete d._kind; if(id) d.ID=id; await api('saveMaint', d); toast('저장되었습니다'); },
+  id && can('삭제') ? ()=>askDelete('maint',id,m.차량번호+' '+m.구분) : null, !can('입력'), null,
+  fm => fm.elements.차량ID.addEventListener('change', () => {
+    const k=kindOf(fm.elements.차량ID.value); fm.elements._kind.value=k;
+    const sel=fm.elements.구분, cur=sel.value;
+    sel.innerHTML=optsFor(k).map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+  }));
 }
 
 /* ===== 비용 ===== */
@@ -441,31 +500,29 @@ function costForm(id, carId){
 function vStats(){
   const y=F.year;
   const ys=[...new Set([...S.maint,...S.costs].map(r=>String(r.날짜).slice(0,4)).concat([String(new Date().getFullYear())]))].filter(Boolean).sort().reverse();
-  const M=S.maint.filter(m=>String(m.날짜).startsWith(y)), C=S.costs.filter(c=>String(c.날짜).startsWith(y));
-  const per={};
-  S.cars.forEach(c=>per[c.ID]={no:c.차량번호, m:0, c:0});
-  M.forEach(m=>{ if(per[m.차량ID]) per[m.차량ID].m+=(+m.비용||0); });
-  C.forEach(c=>{ if(per[c.차량ID]) per[c.차량ID].c+=(+c.금액||0); });
-  const rows=Object.values(per).map(r=>({...r,t:r.m+r.c})).sort((a,b)=>b.t-a.t);
-  const max=Math.max(1,...rows.map(r=>r.t));
-  const mon=Array.from({length:12},(_,i)=>({m:0,c:0}));
-  M.forEach(m=>{ const i=+String(m.날짜).slice(5,7)-1; if(i>=0) mon[i].m+=(+m.비용||0); });
-  C.forEach(c=>{ const i=+String(c.날짜).slice(5,7)-1; if(i>=0) mon[i].c+=(+c.금액||0); });
-  const items={}; C.forEach(c=>items[c.항목]=(items[c.항목]||0)+(+c.금액||0)); M.forEach(m=>items['정비:'+m.구분]=(items['정비:'+m.구분]||0)+(+m.비용||0));
-  const totM=M.reduce((s,m)=>s+(+m.비용||0),0), totC=C.reduce((s,c)=>s+(+c.금액||0),0);
-  return `<div class="filters"><select onchange="F.year=this.value;render()">${ys.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></div>
-  <div class="kpis"><div class="kpi"><b class="gold" data-n="${totM+totC}" data-won="1">${won(totM+totC)}</b><span>${y}년 총비용</span></div><div class="kpi"><b data-n="${totM}" data-won="1">${won(totM)}</b><span>정비비</span></div><div class="kpi"><b data-n="${totC}" data-won="1">${won(totC)}</b><span>운영비</span></div></div>
-  <h2>차량별 비용</h2><div class="card tbl"><table><tr><th>차량</th><th>정비</th><th>운영비</th><th>합계</th></tr>
-  ${rows.map(r=>`<tr><td>${esc(r.no)}<div class="bar" style="width:${Math.round(r.t/max*100)}%"></div></td><td>${num(r.m)}</td><td>${num(r.c)}</td><td><b>${num(r.t)}</b></td></tr>`).join('')||'<tr><td colspan="4" class="sub">데이터 없음</td></tr>'}</table></div>
-  <h2>월별 비용</h2><div class="card tbl"><table><tr><th>월</th><th>정비</th><th>운영비</th><th>합계</th></tr>
-  ${mon.map((r,i)=>`<tr><td>${i+1}월</td><td>${num(r.m)}</td><td>${num(r.c)}</td><td><b>${num(r.m+r.c)}</b></td></tr>`).join('')}</table></div>
-  <h2>항목별 비용</h2><div class="card tbl"><table><tr><th>항목</th><th>금액</th></tr>
-  ${Object.entries(items).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${num(v)}</td></tr>`).join('')||'<tr><td colspan="2" class="sub">데이터 없음</td></tr>'}</table></div>`;
+  const cars=S.cars.filter(kindOk), ids=new Set(cars.map(c=>c.ID));
+  const mat=repairMatrix(cars,y).filter(r=>!gone(r.c)||r.t);
+  const C=costOn()?S.costs.filter(c=>ids.has(c.차량ID)&&String(c.날짜).startsWith(y)):[];
+  const totM=mat.reduce((s,r)=>s+r.t,0), totC=C.reduce((s,c)=>s+(+c.금액||0),0);
+  const group=(keyFn)=>{ const g={}; mat.forEach(r=>{ const k=keyFn(r.c); g[k]=g[k]||{n:0,t:0}; g[k].n++; g[k].t+=r.t; }); return Object.entries(g).sort((a,b)=>b[1].t-a[1].t); };
+  const byDept=group(c=>c.소속||'(소속 없음)'), byKind=group(c=>isFL(c)?'지게차':(c.종류||'차량(종류 미입력)'));
+  const mon=Array.from({length:12},(_,i)=>mat.reduce((s,r)=>s+r.m[i],0));
+  const max=Math.max(1,...mat.map(r=>r.t));
+  const gTable=(title,rows)=>`<h2>${title}</h2><div class="card tbl"><table><tr><th>구분</th><th>대수</th><th>수리비</th></tr>${rows.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.n}</td><td><b>${num(v.t)}</b></td></tr>`).join('')||'<tr><td colspan="3" class="sub">데이터 없음</td></tr>'}</table></div>`;
+  return kindSeg()+`<div class="filters"><select onchange="F.year=this.value;render()">${ys.map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('')}</select></div>
+  <div class="kpis"><div class="kpi"><b class="gold" data-n="${totM+totC}" data-won="1">${won(totM+totC)}</b><span>${y}년 ${costOn()?'총비용':'수리비'}</span></div><div class="kpi"><b data-n="${mat.filter(r=>r.t).length}">${mat.filter(r=>r.t).length}</b><span>수리한 장비</span></div><div class="kpi"><b data-n="${Math.round(totM/12)}" data-won="1">${won(Math.round(totM/12))}</b><span>월 평균</span></div></div>
+  ${gTable('소속별 수리비',byDept)}
+  ${gTable('종류별 수리비',byKind)}
+  <h2>월별 수리비</h2><div class="card tbl"><table><tr><th>월</th><th>수리비</th>${costOn()?'<th>운영비</th>':''}</tr>
+  ${mon.map((v,i)=>`<tr><td>${i+1}월</td><td><b>${num(v)}</b></td>${costOn()?`<td>${num(C.filter(c=>+String(c.날짜).slice(5,7)===i+1).reduce((s,c)=>s+(+c.금액||0),0))}</td>`:''}</tr>`).join('')}</table></div>
+  <h2>장비별 월별 수리비 (회사 양식)</h2><div class="card tbl"><table><tr><th>번호</th><th>소속</th>${mon.map((_,i)=>`<th>${i+1}월</th>`).join('')}<th>누계</th></tr>
+  ${mat.map(r=>`<tr><td>${esc(nm(r.c))}<div class="bar" style="width:${Math.round(r.t/max*100)}%"></div></td><td>${esc(r.c.소속||'')}</td>${r.m.map(v=>`<td>${v?num(v):''}</td>`).join('')}<td><b>${num(r.t)}</b></td></tr>`).join('')||'<tr><td colspan="15" class="sub">데이터 없음</td></tr>'}
+  <tr><td><b>합계</b></td><td></td>${mon.map(v=>`<td><b>${v?num(v):''}</b></td>`).join('')}<td><b>${num(totM)}</b></td></tr></table></div>`;
 }
 
 /* ===== 관리 (최고관리자) ===== */
 const PERMS=['차량관리','입력','삭제','통계','엑셀'];
-const PERM_DESC={차량관리:'차량 등록·수정',입력:'정비·비용 입력',삭제:'기록 삭제',통계:'통계 보기',엑셀:'엑셀 다운로드'};
+const PERM_DESC={차량관리:'장비 등록·수정',입력:'수리·정비 입력',삭제:'기록 삭제',통계:'통계 보기',엑셀:'엑셀 다운로드'};
 let USERS=[];
 function vAdmin(){
   const s=S.settings;
@@ -474,7 +531,11 @@ function vAdmin(){
   <h2>${ic('sliders')} 설정</h2><div class="card">
     <label class="f">서비스 상태 <select id="s_svc"><option ${s.서비스상태!=='OFF'?'selected':''}>ON</option><option ${s.서비스상태==='OFF'?'selected':''}>OFF</option></select></label>
     <label class="f">만기 알림 (며칠 전부터) <input id="s_days" type="number" value="${s.알림일수||30}"></label>
-    <label class="f">정비 구분 (쉼표로 구분) <input id="s_m" value="${esc((s.정비구분||[]).join(','))}"></label>
+    <label class="f">비용 탭 (주유·통행료) <select id="s_cost"><option ${s.비용탭!=='ON'?'selected':''}>OFF</option><option ${s.비용탭==='ON'?'selected':''}>ON</option></select></label>
+    <label class="f">소속 목록 (쉼표로 구분, 순서 = 엑셀 정렬) <input id="s_dept" value="${esc((s.소속||[]).join(','))}"></label>
+    <label class="f">차량 종류 <input id="s_kind" value="${esc((s.차량종류||[]).join(','))}"></label>
+    <label class="f">차량 수리·정비 구분 <input id="s_m" value="${esc((s.정비구분||[]).join(','))}"></label>
+    <label class="f">지게차 수리·정비 구분 <input id="s_flm" value="${esc((s.지게차정비구분||[]).join(','))}"></label>
     <label class="f">비용 항목 (쉼표로 구분) <input id="s_c" value="${esc((s.비용항목||[]).join(','))}"></label>
     <label class="f">차량 상태 (쉼표로 구분) <input id="s_st" value="${esc((s.차량상태||[]).join(','))}"></label>
     <button class="btn" style="width:100%" onclick="saveSettings(this)">설정 저장</button>
@@ -532,7 +593,7 @@ function userForm(){
 }
 async function saveSettings(btn){
   btn.disabled=true;
-  const sets=[['서비스상태',$('s_svc').value],['알림일수',$('s_days').value],['정비구분',$('s_m').value],['비용항목',$('s_c').value],['차량상태',$('s_st').value]];
+  const sets=[['서비스상태',$('s_svc').value],['알림일수',$('s_days').value],['정비구분',$('s_m').value],['비용항목',$('s_c').value],['차량상태',$('s_st').value],['비용탭',$('s_cost').value],['소속',$('s_dept').value],['차량종류',$('s_kind').value],['지게차정비구분',$('s_flm').value]];
   try { for(const [k,v] of sets) await api('setSetting',{항목:k,값:v}); toast('설정이 저장되었습니다'); await reload(true); }
   catch(e){ toast(e.message); }
   btn.disabled=false;
@@ -542,13 +603,14 @@ async function saveSettings(btn){
 function openModal(html){ closeModal(); const bg=document.createElement('div'); bg.className='modal-bg'; bg.id='mbg'; bg.innerHTML=`<div class="modal">${html}</div>`; bg.onclick=e=>{ if(e.target===bg) closeModal(); }; document.body.appendChild(bg); document.body.style.overflow='hidden'; }
 function closeModal(){ const m=$('mbg'); if(m) m.remove(); document.body.style.overflow=''; }
 
-function formModal(title, fields, vals, onSave, onDelete, readOnly, after){
+function formModal(title, fields, vals, onSave, onDelete, readOnly, after, onOpen){
   const fld = f => {
     const v = vals[f.k] ?? '';
     const dis = readOnly ? 'disabled' : '';
     let inp;
     if(f.type==='select') inp=`<select name="${f.k}" ${dis}>${f.opts.map(o=>`<option ${String(o)===String(v)?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
-    else if(f.type==='car') inp=`<select name="${f.k}" ${dis}>${carOpts(v,'차량 선택')}</select>`;
+    else if(f.type==='hidden') return `<input type="hidden" name="${f.k}" value="${esc(v)}">`;
+    else if(f.type==='car') inp=`<select name="${f.k}" ${dis}>${carOpts(v,'선택하세요')}</select>`;
     else if(f.type==='textarea') inp=`<textarea name="${f.k}" rows="2" ${dis}>${esc(v)}</textarea>`;
     else inp=`<input name="${f.k}" type="${f.type||'text'}" ${f.type==='number'?'inputmode="decimal"':''} value="${esc(v)}" placeholder="${esc(f.ph||'')}" ${dis}>`;
     return `<label class="f" data-k="${f.k}"><span class="${f.req?'req':''}">${f.label}</span>${inp}</label>`;
@@ -564,13 +626,15 @@ function formModal(title, fields, vals, onSave, onDelete, readOnly, after){
   if(onDelete) $('delBtn').onclick=onDelete;
   const fm=$('fm'), hidden={};
   const vis=()=>fields.forEach(f=>{
-    if(!f.dep) return;
-    const v=fm.elements[f.dep].value, el=fm.querySelector(`[data-k="${f.k}"]`);
-    const show = f.only ? f.only.includes(v) : f.except ? !f.except.includes(v) : true;
+    if(!f.dep && !f.cond) return;
+    const v=f.dep?fm.elements[f.dep].value:'', el=fm.querySelector(`[data-k="${f.k}"]`);
+    const show = (f.only ? f.only.includes(v) : f.except ? !f.except.includes(v) : true) && (!f.cond || f.cond(k=>fm.elements[k]?fm.elements[k].value:''));
     el.style.display = show ? '' : 'none'; hidden[f.k] = !show;
     if(f.labels) el.querySelector('span').textContent = f.labels[v] || f.label;
+    if(f.phs){ const i=el.querySelector('input'); if(i) i.placeholder = f.phs[v] || f.ph || ''; }
   });
-  [...new Set(fields.filter(f=>f.dep).map(f=>f.dep))].forEach(k=>fm.elements[k].addEventListener('change',vis));
+  if(onOpen) onOpen(fm);
+  fm.addEventListener('change',vis);
   vis();
   $('fm').onsubmit = async e => {
     e.preventDefault();
@@ -595,22 +659,31 @@ function askDelete(type,id,label){
   };
 }
 
-/* ===== 엑셀 ===== */
+/* ===== 엑셀 (회사 수리비 대장 양식) ===== */
+const bigo = c => [gone(c)?c.상태+(c.처분일?'('+c.처분일+')':''):'', c.구입일?c.구입일+' 구입':'', c.명의자?'명의:'+c.명의자:'', c.메모||''].filter(Boolean).join(' / ');
 function exportXlsx(){
   if(typeof XLSX==='undefined') return toast('엑셀 모듈 로딩 중입니다. 잠시 후 다시 눌러주세요');
-  const strip = (arr, cols) => arr.map(r=>{ const o={}; cols.forEach(c=>o[c]=r[c]??''); return o; });
-  const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(strip(S.cars,['차량번호','차종','연식','연료','담당자','현재km','상태','보험만기','검사만기','계약만기','자동차세','메모'])), '차량대장');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(strip(S.maint.slice().sort((a,b)=>String(a.날짜).localeCompare(b.날짜)),['날짜','차량번호','구분','내용','업체','비용','km','다음교체km','다음교체일','메모','입력자'])), '정비이력');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(strip(S.costs.slice().sort((a,b)=>String(a.날짜).localeCompare(b.날짜)),['날짜','차량번호','항목','금액','리터','km','메모','입력자'])), '비용내역');
-  const y=F.year, per=S.cars.map(c=>{
-    const m=S.maint.filter(x=>x.차량ID===c.ID&&String(x.날짜).startsWith(y)).reduce((s,x)=>s+(+x.비용||0),0);
-    const k=S.costs.filter(x=>x.차량ID===c.ID&&String(x.날짜).startsWith(y)).reduce((s,x)=>s+(+x.금액||0),0);
-    return {차량번호:c.차량번호, 차종:c.차종, ['정비비('+y+')']:m, ['운영비('+y+')']:k, 합계:m+k};
-  });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(per), '차량별비용_'+y);
-  XLSX.writeFile(wb, '대호차량관리_'+today()+'.xlsx');
+  const y=F.year, wb=XLSX.utils.book_new(), MON=Array.from({length:12},(_,i)=>(i+1)+'월');
+  const add=(name,rows,w)=>{ const ws=XLSX.utils.aoa_to_sheet(rows); ws['!cols']=rows[0].map((_,i)=>({wch:(w&&w[i])||10})); XLSX.utils.book_append_sheet(wb,ws,name); };
+  const ledger=(cars,head,cols)=>{
+    const mat=repairMatrix(cars,y).filter(r=>!gone(r.c)||r.t);
+    const rows=[head, ...mat.map((r,i)=>[i+1, ...cols(r.c), ...r.m.map(v=>v||''), r.t, bigo(r.c)])];
+    rows.push(['합계', ...cols({}).map(()=>''), ...MON.map((_,i)=>mat.reduce((s,r)=>s+r.m[i],0)), mat.reduce((s,r)=>s+r.t,0), '']);
+    return rows;
+  };
+  const cars=S.cars.filter(c=>!isFL(c)), fls=S.cars.filter(isFL);
+  add('차량 수리비 '+y, ledger(cars, ['NO','소속','사용자','차량종류','차종','년식','등록일','차량번호',...MON,'누계 수리비','비고'],
+      c=>[c.소속||'',c.담당자||'',c.종류||'',c.차종||'',c.연식||'',c.등록일||'',c.차량번호||'']), [5,8,10,8,16,6,11,12]);
+  if(fls.length) add('지게차 수리비 '+y, ledger(fls, ['NO','소속','관리번호','톤수','동력','제조사·모델','연식','건설기계번호',...MON,'누계 수리비','비고'],
+      c=>[c.소속||'',c.관리번호||'',c.톤수||'',c.동력||'',c.차종||'',c.연식||'',c.차량번호||'']), [5,8,10,6,6,16,6,12]);
+  const EQ=['장비구분','소속','차량번호','관리번호','종류','차종','톤수','연식','연료','동력','담당자','상태','등록일','구입일','명의자','이전번호','차대번호','현재km','가동시간','보험만기','검사만기','계약만기','자동차세','처분일','메모'];
+  add('장비대장', [EQ.map(k=>k==='담당자'?'사용자/담당자':k), ...sortCars(S.cars).map(c=>EQ.map(k=>c[k]??''))]);
+  const recs=S.maint.slice().sort((a,b)=>String(a.날짜).localeCompare(b.날짜));
+  add('수리이력', [['날짜','장비','번호','소속','수리구분','내용','업체','비용','km','가동시간','입력자'], ...recs.map(r=>{ const c=carById(r.차량ID)||{}; return [r.날짜,isFL(c)?'지게차':'차량',r.차량번호,c.소속||'',r.구분,r.내용||'',r.업체||'',+r.비용||0,r.km||'',r.가동시간||'',r.입력자||'']; })], [11,6,12,8,10,24,12,10]);
+  if(costOn()) add('비용내역', [['날짜','번호','항목','금액','리터','km','메모','입력자'], ...S.costs.slice().sort((a,b)=>String(a.날짜).localeCompare(b.날짜)).map(r=>[r.날짜,r.차량번호,r.항목,+r.금액||0,r.리터||'',r.km||'',r.메모||'',r.입력자||''])]);
+  XLSX.writeFile(wb, `대호차량관리_${y}년_${today()}.xlsx`);
 }
+
 
 reload();
 </script>
